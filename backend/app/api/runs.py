@@ -92,18 +92,26 @@ def create_run(body: RunRequest, session: Session = Depends(get_session)) -> dic
     step_outputs = result.get("step_outputs", [])
     if result["status"] == "succeeded" and step_outputs:
         final = step_outputs[-1]
-        # pick the "primary" final artifact: prefer xlsx/csv files, else first entry
-        chosen_key, chosen_path = next(iter(final.items()))
-        for k, v in final.items():
-            if isinstance(v, str) and v.lower().endswith((".xlsx", ".csv", ".pdf")):
-                chosen_key, chosen_path = k, v
+        # pick the "primary" final artifact: prefer xlsx/csv/pdf files, else first
+        # string-valued entry. The final step may legitimately record no usable
+        # artifact (empty dict, or non-path values) — in that case skip rather
+        # than crash.
+        string_items = [(k, v) for k, v in final.items() if isinstance(v, str) and v]
+        chosen: tuple[str, str] | None = None
+        for k, v in string_items:
+            if v.lower().endswith((".xlsx", ".csv", ".pdf")):
+                chosen = (k, v)
                 break
-        artifacts["final"] = {
-            "step": len(step_outputs) - 1,
-            "output_name": chosen_key,
-            "path": chosen_path,
-            "filename": pathlib.Path(chosen_path).name,
-        }
+        if chosen is None and string_items:
+            chosen = string_items[0]
+        if chosen is not None:
+            chosen_key, chosen_path = chosen
+            artifacts["final"] = {
+                "step": len(step_outputs) - 1,
+                "output_name": chosen_key,
+                "path": chosen_path,
+                "filename": pathlib.Path(chosen_path).name,
+            }
     if result.get("error"):
         artifacts["error"] = result["error"]
     run.artifacts = artifacts

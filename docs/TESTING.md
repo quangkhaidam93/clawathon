@@ -6,17 +6,22 @@ How to bring up and exercise the app end-to-end.
 
 - Python 3.11+ (project tested on 3.14.6)
 - Node 20+ (project tested on 20.19.5, via nvm)
-- An `ANTHROPIC_API_KEY` for the chat orchestrator (everything else works without it)
+- An `AI_PLATFORM_API_KEY` (VNG Cloud MaaS) for the chat orchestrator (everything else works without it)
 
 ## Start both servers
 
 **Terminal 1 — backend:**
 ```bash
 cd backend
-export ANTHROPIC_API_KEY=sk-ant-...        # optional, only needed for /api/chat
-rm -f data.db                              # fresh DB; safe between runs
+export AI_PLATFORM_API_KEY=...             # optional, only needed for /api/chat
+rm -f data.db                              # fresh DB — only while the server is STOPPED
 .venv/bin/uvicorn app.main:app --port 8000 --reload
 ```
+
+> **Do not `rm -f data.db` while the server is running.** The live process keeps a
+> handle to the deleted file and every write then fails with
+> `sqlite3.OperationalError: attempt to write a readonly database`. Stop the server
+> first, delete the DB, then start it again.
 
 On startup you'll see `[startup] seeded N blocks from disk` confirming the registry loaded.
 

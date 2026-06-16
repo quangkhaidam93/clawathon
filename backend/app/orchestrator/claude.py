@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 import anthropic
@@ -10,11 +11,58 @@ from sqlmodel import Session, select
 
 from ..db.models import Block
 
-MODEL_ID = os.environ.get("BLOCK_CHAT_MODEL", "claude-sonnet-4-6")
+# Some MaaS models (e.g. minimax) emit "harmony"-style channel scaffolding inside
+# their text output — control tokens like `<|channel|>`, `<|message|>`, `<|start|>`
+# and dangling channel names (`thought`, `analysis`). These leak into the chat
+# bubble, so strip them before returning the assistant message to the UI.
+_HARMONY_TOKEN_RE = re.compile(r"<\|[^|>]*\|>")
+_REASONING_CHANNELS = {"thought", "thinking", "analysis", "reasoning", "commentary", "scratchpad"}
+
+
+def clean_assistant_text(text: str) -> str:
+    if not text or "<|" not in text:
+        return text.strip() if text else text
+    # Split on the channel marker; segment 0 is any pre-channel (final) content.
+    parts = re.split(r"<\|channel\|>", text)
+    kept: list[str] = []
+    for i, part in enumerate(parts):
+        if i == 0:
+            content = part
+        elif "<|message|>" in part:
+            name, _, content = part.partition("<|message|>")
+            if name.strip().lower() in _REASONING_CHANNELS:
+                continue  # drop the model's internal reasoning channel
+        else:
+            # No explicit message token: only strip a leading bare channel name
+            # if it's a known reasoning channel (avoid eating real words like "I").
+            head = re.match(r"\s*([A-Za-z_]+)", part)
+            if head and head.group(1).lower() in _REASONING_CHANNELS:
+                continue
+            content = part
+        cleaned = _HARMONY_TOKEN_RE.sub("", content).strip()
+        if cleaned:
+            kept.append(cleaned)
+    return "\n\n".join(kept).strip()
+
+# Models exposed by the VNG Cloud MaaS endpoint that the UI can select.
+AVAILABLE_MODELS = [
+    "minimax/minimax-m2.5",
+    "qwen/qwen3-5-27b",
+    "google/gemma-4-31b-it",
+]
+
+MODEL_ID = os.environ.get("BLOCK_CHAT_MODEL", "minimax/minimax-m2.5")
+
+DEFAULT_BASE_URL = "https://maas-llm-aiplatform-hcm.api.vngcloud.vn"
 
 
 def get_client() -> anthropic.Anthropic:
-    return anthropic.Anthropic()
+    # The VNG Cloud MaaS endpoint authenticates via `Authorization: Bearer <key>`,
+    # not Anthropic's default `x-api-key` header — so pass the key as `auth_token`.
+    return anthropic.Anthropic(
+        auth_token=os.environ.get("AI_PLATFORM_API_KEY"),
+        base_url=os.environ.get("AI_PLATFORM_BASE_URL", DEFAULT_BASE_URL),
+    )
 
 
 def _format_schema(schema: dict[str, Any]) -> str:

@@ -1,13 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { ChatMessage, UploadResult } from "@/lib/api";
+import { AVAILABLE_MODELS, type ChatMessage, type UploadResult } from "@/lib/api";
 
 type Props = {
   messages: ChatMessage[];
   attachments: UploadResult[];
   busy: boolean;
   error: string | null;
+  model: string;
+  onModelChange: (model: string) => void;
   onSend: (text: string) => void | Promise<void>;
   onAttach: (file: File) => void | Promise<void>;
   onRemoveAttachment: (id: string) => void;
@@ -18,6 +20,8 @@ export function ChatPanel({
   attachments,
   busy,
   error,
+  model,
+  onModelChange,
   onSend,
   onAttach,
   onRemoveAttachment,
@@ -132,6 +136,19 @@ export function ChatPanel({
           >
             Attach file
           </button>
+          <select
+            aria-label="Model"
+            className="rounded-md border border-black/10 dark:border-white/15 bg-transparent px-2 py-1.5 text-xs outline-none focus:border-black/40 dark:focus:border-white/40 disabled:opacity-60"
+            value={model}
+            onChange={(e) => onModelChange(e.target.value)}
+            disabled={busy}
+          >
+            {AVAILABLE_MODELS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
           <button
             type="submit"
             className="ml-auto rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-700 disabled:opacity-50"

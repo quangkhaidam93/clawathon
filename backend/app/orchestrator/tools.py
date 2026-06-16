@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from sqlmodel import Session, select
@@ -33,12 +34,35 @@ GENERATE_BLOCK_TOOL: dict[str, Any] = {
     "name": "generate_block",
     "description": (
         "Draft a new candidate block when no existing curated block fits the user's step. "
-        "The block must be a small, self-contained Python script that reads its inputs from "
-        "the workflow runner contract: it takes --workdir, --params (JSON), --inputs (JSON), "
-        "and --outputs (JSON) as CLI flags. It must write outputs to <workdir>/<filename> and "
-        "record those paths in the outputs JSON. After generating, reference the new block's id "
-        "in propose_workflow. The candidate becomes a promoted shared block only if the user "
-        "saves the resulting mini-app."
+        "The block is a small, self-contained Python script invoked as: "
+        "`python main.py --workdir DIR --params PARAMS.json --inputs INPUTS.json --outputs OUTPUTS.json`. "
+        "IMPORTANT: --params, --inputs and --outputs are PATHS TO JSON FILES, not JSON strings. "
+        "Read them with `json.loads(pathlib.Path(args.params).read_text())`, never `json.loads(args.params)`. "
+        "Dataframes are passed between steps as parquet file paths; xlsx as xlsx paths. Write each output "
+        "artifact into <workdir> and record its absolute path in the outputs file. Follow this skeleton exactly:\n"
+        "```python\n"
+        "import argparse, json, pathlib, sys\n"
+        "import pandas as pd\n\n"
+        "def main() -> int:\n"
+        "    ap = argparse.ArgumentParser()\n"
+        "    ap.add_argument('--workdir', required=True)\n"
+        "    ap.add_argument('--params', required=True)\n"
+        "    ap.add_argument('--inputs', required=True)\n"
+        "    ap.add_argument('--outputs', required=True)\n"
+        "    args = ap.parse_args()\n"
+        "    workdir = pathlib.Path(args.workdir)\n"
+        "    params = json.loads(pathlib.Path(args.params).read_text())\n"
+        "    inputs = json.loads(pathlib.Path(args.inputs).read_text())\n"
+        "    # ... read input parquet/xlsx paths from `inputs`, do work with pandas ...\n"
+        "    out = workdir / 'data.parquet'\n"
+        "    df.to_parquet(out, index=False)\n"
+        "    pathlib.Path(args.outputs).write_text(json.dumps({'data': str(out)}))\n"
+        "    return 0\n\n"
+        "if __name__ == '__main__':\n"
+        "    sys.exit(main())\n"
+        "```\n"
+        "After generating, reference the new block's id in propose_workflow. The candidate becomes a "
+        "promoted shared block only if the user saves the resulting mini-app."
     ),
     "input_schema": {
         "type": "object",
@@ -135,6 +159,17 @@ def validate_candidate_code(code: str) -> str | None:
         compile(code, "<candidate_block>", "exec")
     except SyntaxError as e:
         return f"SyntaxError: {e.msg} (line {e.lineno})"
+    # Common mistake: treating the --params/--inputs/--outputs flag value as a JSON
+    # string instead of a path to a JSON file. This crashes at runtime with
+    # "Expecting value: line 1 column 1". Catch it here so the model retries.
+    bad = re.search(r"json\.loads\(\s*args\.(params|inputs|outputs)\s*\)", code)
+    if bad:
+        flag = bad.group(1)
+        return (
+            f"args.{flag} is a PATH to a JSON file, not a JSON string. "
+            f"Use json.loads(pathlib.Path(args.{flag}).read_text()) instead of "
+            f"json.loads(args.{flag})."
+        )
     return None
 
 

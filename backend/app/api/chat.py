@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from ..db.session import get_session
+from ..orchestrator.claude import AVAILABLE_MODELS
 from ..orchestrator.loop import orchestrate
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -31,24 +32,27 @@ class ChatRequest(BaseModel):
     message: str
     history: list[ChatTurn] = Field(default_factory=list)
     attachments: list[Attachment] = Field(default_factory=list)
+    model: str | None = None
 
 
 @router.post("")
 def chat(req: ChatRequest, session: Session = Depends(get_session)) -> dict[str, Any]:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    if not os.environ.get("AI_PLATFORM_API_KEY"):
         raise HTTPException(
             status_code=503,
-            detail="ANTHROPIC_API_KEY not set on the backend — orchestrator is offline.",
+            detail="AI_PLATFORM_API_KEY not set on the backend — orchestrator is offline.",
         )
+    model = req.model if req.model in AVAILABLE_MODELS else None
     try:
         result = orchestrate(
             session=session,
             message=req.message,
             history=[t.model_dump() for t in req.history],
             attachments=[a.model_dump() for a in req.attachments],
+            model=model,
         )
     except anthropic.AuthenticationError as e:
-        raise HTTPException(status_code=503, detail=f"Anthropic auth failed: {e.message}") from e
+        raise HTTPException(status_code=503, detail=f"AI Platform auth failed: {e.message}") from e
     except anthropic.APIStatusError as e:
-        raise HTTPException(status_code=502, detail=f"Claude API error ({e.status_code}): {e.message}") from e
+        raise HTTPException(status_code=502, detail=f"AI Platform error ({e.status_code}): {e.message}") from e
     return result

@@ -8,6 +8,7 @@ import { useBlockCatalog } from "@/lib/useBlockCatalog";
 import {
   chat,
   createRun,
+  DEFAULT_MODEL,
   saveWorkflow,
   uploadFile,
   type CandidateBlock,
@@ -27,6 +28,8 @@ export default function Home() {
   const [candidateBlocks, setCandidateBlocks] = useState<Record<string, CandidateBlock>>({});
   const [run, setRun] = useState<Run | null>(null);
   const [selectedStepIdx, setSelectedStepIdx] = useState<number | null>(null);
+
+  const [model, setModel] = useState<string>(DEFAULT_MODEL);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +67,7 @@ export default function Home() {
           filename: a.filename,
           path: a.path,
         })),
+        model,
       });
       const assistantTurn: ChatMessage = {
         role: "assistant",
@@ -151,6 +155,8 @@ export default function Home() {
           attachments={attachments}
           busy={busy}
           error={error}
+          model={model}
+          onModelChange={setModel}
           onSend={handleSendMessage}
           onAttach={handleAttachFile}
           onRemoveAttachment={handleRemoveAttachment}

@@ -172,10 +172,19 @@ export async function getWorkflow(id: string): Promise<SavedWorkflow> {
   return res.json();
 }
 
+export const AVAILABLE_MODELS = [
+  "minimax/minimax-m2.5",
+  "qwen/qwen3-5-27b",
+  "google/gemma-4-31b-it",
+] as const;
+
+export const DEFAULT_MODEL = AVAILABLE_MODELS[0];
+
 export async function chat(args: {
   message: string;
   history: ChatMessage[];
   attachments: { id?: string; filename: string; path: string }[];
+  model?: string;
 }): Promise<ChatResponse> {
   const res = await fetch(`${API_BASE}/api/chat`, {
     method: "POST",

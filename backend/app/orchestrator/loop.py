@@ -8,7 +8,7 @@ from typing import Any, Callable
 import anthropic
 from sqlmodel import Session
 
-from .claude import MODEL_ID, build_system, get_client
+from .claude import MODEL_ID, build_system, clean_assistant_text, get_client
 from .tools import TOOLS, search_blocks, validate_candidate_code, validate_workflow
 
 MAX_ITERATIONS = 6
@@ -32,6 +32,7 @@ def orchestrate(
     message: str,
     history: list[dict[str, str]] | None = None,
     attachments: list[dict[str, Any]] | None = None,
+    model: str | None = None,
     client: anthropic.Anthropic | None = None,
 ) -> dict[str, Any]:
     """Run the tool-use loop for one chat turn.
@@ -64,10 +65,8 @@ def orchestrate(
 
     for _iter in range(MAX_ITERATIONS):
         response = client.messages.create(
-            model=MODEL_ID,
+            model=model or MODEL_ID,
             max_tokens=2048,
-            thinking={"type": "adaptive"},
-            output_config={"effort": "medium"},
             system=system,
             tools=TOOLS,
             messages=messages,
@@ -182,7 +181,7 @@ def orchestrate(
 
     workflow = proposed.get("steps") if proposed else None
     summary = proposed.get("summary") if proposed else None
-    final_text = "\n".join(s for s in assistant_text_parts if s).strip()
+    final_text = clean_assistant_text("\n".join(s for s in assistant_text_parts if s))
     if not final_text and summary:
         final_text = summary
 
